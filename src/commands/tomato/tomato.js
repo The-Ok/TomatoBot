@@ -1,81 +1,150 @@
-import { SlashCommandBuilder } from 'discord.js';
-import { successEmbed } from '../../utils/embeds.js';
-import { logger } from '../../utils/logger.js';
-import { TitanBotError, ErrorTypes } from '../../utils/errorHandler.js';
 
-import { InteractionHelper } from '../../utils/interactionHelper.js';
-export default {
-    data: new SlashCommandBuilder()
+const {
+    Client,
+    GatewayIntentBits,
+    SlashCommandBuilder,
+    REST,
+    Routes,
+    AttachmentBuilder
+} = require("discord.js");
+
+const { createCanvas, loadImage } = require("canvas");
+const { parseGIF, decompressFrames } = require("gifuct-js");
+const GIFEncoder = require("gif-encoder-2");
+const fs = require("fs");
+
+const client = new Client({
+    intents: [GatewayIntentBits.Guilds]
+});
+
+const TOKEN = "MTU3OTU2NTk4MDg2MDk0MDMyOQ.GiXgUP.cTHYc3xRRYz1TaUnkbA3pvsSo0N3Bo4CkY_rVY";
+const CLIENT_ID = "1579565980860940329";
+const GUILD_ID = "1540153329072472184";
+
+// Register slash command
+const command = new SlashCommandBuilder()
     .setName("tomato")
-    .setDescription("Rolls dice using standard notation (e.g., 2d20, 1d6 + 5).")
-    .addStringOption((option) =>
-      option
-        .setName("notation")
-        .setDescription("The dice notation (e.g., 2d6, 1d20 + 4)")
-        .setRequired(true)
-        .setMaxLength(50),
-    ),
-  category: 'Fun',
-
-  async execute(interaction, config, client) {
-    await InteractionHelper.safeDefer(interaction);
-
-    const notation = interaction.options
-      .getString("notation")
-      .toLowerCase()
-      .replace(/\s/g, "");
-
-    const match = notation.match(/^(\d*)d(\d+)([\+\-]\d+)?$/);
-
-    if (!match) {
-      throw new TitanBotError(
-        `Invalid dice notation: ${notation}`,
-        ErrorTypes.USER_INPUT,
-        'Invalid notation. Use format like `1d20` or `3d6+5`.'
-      );
-    }
-
-    const numDice = parseInt(match[1] || "1", 10);
-    const numSides = parseInt(match[2], 10);
-    const modifier = parseInt(match[3] || "0", 10);
-
-    if (numDice < 1 || numDice > 20) {
-      throw new TitanBotError(
-        `Too many dice requested: ${numDice}`,
-        ErrorTypes.VALIDATION,
-        'Please keep the number of dice between 1 and 20.'
-      );
-    }
-
-    if (numSides < 1 || numSides > 1000) {
-      throw new TitanBotError(
-        `Invalid number of sides: ${numSides}`,
-        ErrorTypes.VALIDATION,
-        'Please keep the number of sides between 1 and 1000.'
-      );
-    }
-
-    let rolls = [];
-    let totalRoll = 0;
-
-    for (let i = 0; i < numDice; i++) {
-      const roll = Math.floor(Math.random() * numSides) + 1;
-      rolls.push(roll);
-      totalRoll += roll;
-    }
-
-    const finalTotal = totalRoll + modifier;
-
-    const resultsDetail =
-      numDice > 1 ? `**Rolls:** ${rolls.join(" + ")}\n` : "";
-    const modifierText = modifier !== 0 ? `+ (${modifier})` : "";
-
-    const embed = successEmbed(
-      `🎲 Rolling ${numDice}d${numSides}${modifier !== 0 ? match[3] : ""}`,
-      `${resultsDetail}**Total Roll:** ${totalRoll}${modifierText} = **${finalTotal}**`,
+    .setDescription("Throw tomatoes at someone's profile picture!")
+    .addUserOption(option =>
+        option
+            .setName("user")
+            .setDescription("The user to tomato")
+            .setRequired(true)
     );
 
-    await InteractionHelper.safeEditReply(interaction, { embeds: [embed] });
-    logger.debug(`Roll command executed by user ${interaction.user.id} with notation ${notation} in guild ${interaction.guildId}`);
-  },
-};
+const rest = new REST({ version: "10" }).setToken(TOKEN);
+
+async function registerCommand() {
+    await rest.put(
+        Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
+        { body: [command.toJSON()] }
+    );
+}
+
+// Generate GIF
+async function createTomatoGif(avatarURL) {
+    const avatar = await loadImage(avatarURL);
+
+    const gifBuffer = fs.readFileSync("./tomato.gif");
+    const gif = parseGIF(gifBuffer);
+    const frames = decompressFrames(gif, true);
+
+    const width = 512;
+    const height = 512;
+
+    const encoder = new GIFEncoder(width, height);
+    encoder.setRepeat(0);
+    encoder.setDelay(100);
+    encoder.setQuality(10);
+
+    const chunks = [];
+    encoder.on("data", chunk => chunks.push(chunk));
+
+    const canvas = createCanvas(width, height);
+    const ctx = canvas.getContext("2d");
+
+    encoder.start();
+
+    for (const frame of frames) {
+        ctx.clearRect(0, 0, width, height);
+
+        // Draw user's profile picture
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(256, 256, 256, 0, Math.PI * 2);
+        ctx.clip();
+
+        ctx.drawImage(avatar, 0, 0, width, height);
+        ctx.restore();
+
+        // Draw tomato frame
+        const frameCanvas = createCanvas(
+            frame.dims.width,
+            frame.dims.height
+        );
+
+        const frameCtx = frameCanvas.getContext("2d");
+
+        const imageData = frameCtx.createImageData(
+            frame.dims.width,
+            frame.dims.height
+        );
+
+        imageData.data.set(frame.patch);
+        frameCtx.putImageData(imageData, 0, 0);
+
+        ctx.drawImage(
+            frameCanvas,
+            frame.dims.left,
+            frame.dims.top
+        );
+
+        encoder.setDelay(frame.delay || 100);
+        encoder.addFrame(ctx);
+    }
+
+    encoder.finish();
+
+    return Buffer.concat(chunks);
+}
+
+client.once("ready", async () => {
+    console.log(`Logged in as ${client.user.tag}`);
+    await registerCommand();
+    console.log("Tomato command registered!");
+});
+
+client.on("interactionCreate", async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+    if (interaction.commandName !== "tomato") return;
+
+    await interaction.deferReply();
+
+    try {
+        const user = interaction.options.getUser("user");
+
+        const avatarURL = user.displayAvatarURL({
+            extension: "png",
+            size: 512
+        });
+
+        const gif = await createTomatoGif(avatarURL);
+
+        const attachment = new AttachmentBuilder(gif, {
+            name: "tomatoed.gif"
+        });
+
+        await interaction.editReply({
+            content: `🍅 **${user.username}** has been tomatoed!`,
+            files: [attachment]
+        });
+
+    } catch (error) {
+        console.error(error);
+        await interaction.editReply(
+            "Something went wrong while throwing tomatoes!"
+        );
+    }
+});
+
+client.login(TOKEN);
