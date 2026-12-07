@@ -3,7 +3,7 @@
  */
 
 export const CATEGORY_ICONS = {
-  Tomato: '🍅',
+  Tomato: '🍅'
 };
 
 /** Commands that always stay available so admins can recover access. */
