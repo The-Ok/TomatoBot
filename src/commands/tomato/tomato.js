@@ -138,7 +138,7 @@ async function startBot() {
             });
 
             await message.reply({
-                content: `🍅 **${target.username} IS GETTING TOMATO'D!** 🍅`,
+                content: `**${target.username} IS GETTING TOMATO'D!**`,
                 files: [attachment]
             });
 
