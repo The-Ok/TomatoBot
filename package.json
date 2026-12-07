@@ -2,14 +2,13 @@
 {
   "name": "TomatoBot",
   "version": "1.0.0",
-  "description": "Use this to throw tomatoes at profiles",
   "main": "index.js",
   "scripts": {
     "start": "node index.js"
   },
   "dependencies": {
     "discord.js": "^14.25.1",
-    "canvas": "^3.2.0",
+    "@napi-rs/canvas": "^0.1.80",
     "gifencoder": "^2.0.1"
   }
 }
