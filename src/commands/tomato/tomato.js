@@ -1,150 +1,158 @@
 
-const {
-    Client,
-    GatewayIntentBits,
-    SlashCommandBuilder,
-    REST,
-    Routes,
-    AttachmentBuilder
-} = require("discord.js");
+const { Client, GatewayIntentBits, AttachmentBuilder } = require('discord.js');
+const { createCanvas, loadImage } = require('canvas');
+const GIFEncoder = require('gifencoder');
+const readline = require('readline');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { finished } = require('stream/promises');
 
-const { createCanvas, loadImage } = require("canvas");
-const { parseGIF, decompressFrames } = require("gifuct-js");
-const GIFEncoder = require("gif-encoder-2");
-const fs = require("fs");
-
-const client = new Client({
-    intents: [GatewayIntentBits.Guilds]
+const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout
 });
 
-const TOKEN = "MTU3OTU2NTk4MDg2MDk0MDMyOQ.GiXgUP.cTHYc3xRRYz1TaUnkbA3pvsSo0N3Bo4CkY_rVY";
-const CLIENT_ID = "1579565980860940329";
-const GUILD_ID = "1540153329072472184";
-
-// Register slash command
-const command = new SlashCommandBuilder()
-    .setName("tomato")
-    .setDescription("Throw tomatoes at someone's profile picture!")
-    .addUserOption(option =>
-        option
-            .setName("user")
-            .setDescription("The user to tomato")
-            .setRequired(true)
-    );
-
-const rest = new REST({ version: "10" }).setToken(TOKEN);
-
-async function registerCommand() {
-    await rest.put(
-        Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
-        { body: [command.toJSON()] }
-    );
+function ask(question) {
+    return new Promise(resolve => rl.question(question, resolve));
 }
 
-// Generate GIF
-async function createTomatoGif(avatarURL) {
-    const avatar = await loadImage(avatarURL);
+async function startBot() {
+    console.log('TomatoBot');
 
-    const gifBuffer = fs.readFileSync("./tomato.gif");
-    const gif = parseGIF(gifBuffer);
-    const frames = decompressFrames(gif, true);
+    const token = await ask('Enter your Discord bot token: ');
+    rl.close();
 
-    const width = 512;
-    const height = 512;
+    const client = new Client({
+        intents: [
+            GatewayIntentBits.Guilds,
+            GatewayIntentBits.GuildMessages,
+            GatewayIntentBits.MessageContent
+        ]
+    });
 
-    const encoder = new GIFEncoder(width, height);
-    encoder.setRepeat(0);
-    encoder.setDelay(100);
-    encoder.setQuality(10);
+    client.once('ready', () => {
+        console.log(`TomatoBot online as ${client.user.tag}`);
+        console.log('Use !tomato @user to throw tomatoes!');
+    });
 
-    const chunks = [];
-    encoder.on("data", chunk => chunks.push(chunk));
+    client.on('messageCreate', async message => {
+        if (message.author.bot) return;
+        if (!message.content.startsWith('!tomato')) return;
 
-    const canvas = createCanvas(width, height);
-    const ctx = canvas.getContext("2d");
+        const target = message.mentions.users.first();
 
-    encoder.start();
+        if (!target) {
+            return message.reply('You need to mention someone, example: !tomato @user');
+        }
 
-    for (const frame of frames) {
-        ctx.clearRect(0, 0, width, height);
+        await message.channel.sendTyping();
 
-        // Draw user's profile picture
-        ctx.save();
-        ctx.beginPath();
-        ctx.arc(256, 256, 256, 0, Math.PI * 2);
-        ctx.clip();
+        let filePath;
 
-        ctx.drawImage(avatar, 0, 0, width, height);
-        ctx.restore();
+        try {
+            const avatarURL = target.displayAvatarURL({
+                extension: 'png',
+                size: 512
+            });
 
-        // Draw tomato frame
-        const frameCanvas = createCanvas(
-            frame.dims.width,
-            frame.dims.height
-        );
+            const avatar = await loadImage(avatarURL);
 
-        const frameCtx = frameCanvas.getContext("2d");
+            const width = 512;
+            const height = 512;
+            const canvas = createCanvas(width, height);
+            const ctx = canvas.getContext('2d');
 
-        const imageData = frameCtx.createImageData(
-            frame.dims.width,
-            frame.dims.height
-        );
+            filePath = path.join(
+                os.tmpdir(),
+                `tomato-${Date.now()}.gif`
+            );
 
-        imageData.data.set(frame.patch);
-        frameCtx.putImageData(imageData, 0, 0);
+            const encoder = new GIFEncoder(width, height);
+            const output = fs.createWriteStream(filePath);
 
-        ctx.drawImage(
-            frameCanvas,
-            frame.dims.left,
-            frame.dims.top
-        );
+            encoder.createReadStream().pipe(output);
 
-        encoder.setDelay(frame.delay || 100);
-        encoder.addFrame(ctx);
-    }
+            encoder.start();
+            encoder.setRepeat(0);
+            encoder.setDelay(70);
+            encoder.setQuality(10);
 
-    encoder.finish();
+            const frames = 36;
 
-    return Buffer.concat(chunks);
+            for (let frame = 0; frame < frames; frame++) {
+                // Draw the user's profile picture
+                ctx.clearRect(0, 0, width, height);
+                ctx.drawImage(avatar, 0, 0, width, height);
+
+                // Draw several flying tomatoes
+                for (let i = 0; i < 4; i++) {
+                    const progress = (frame / frames + i / 4) % 1;
+
+                    const x = -80 + progress * 680;
+                    const y = 70 + i * 115 +
+                        Math.sin(progress * Math.PI * 4 + i) * 55;
+
+                    const size = 22 + i * 3;
+                    const rotation = progress * Math.PI * 8;
+
+                    ctx.save();
+                    ctx.translate(x, y);
+                    ctx.rotate(rotation);
+
+                    // Tomato body
+                    ctx.fillStyle = '#ed2020';
+                    ctx.beginPath();
+                    ctx.arc(0, 0, size, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Tomato highlight
+                    ctx.fillStyle = '#ff7777';
+                    ctx.beginPath();
+                    ctx.arc(-size / 3, -size / 3, size / 4, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Green tomato leaves
+                    ctx.fillStyle = '#238b28';
+                    ctx.beginPath();
+                    ctx.moveTo(0, -size);
+                    ctx.lineTo(-size / 2, -size * 1.5);
+                    ctx.lineTo(-size / 5, -size * 0.7);
+                    ctx.lineTo(size / 2, -size * 1.5);
+                    ctx.lineTo(size / 4, -size * 0.6);
+                    ctx.closePath();
+                    ctx.fill();
+
+                    ctx.restore();
+                }
+
+                encoder.addFrame(ctx);
+            }
+
+            encoder.finish();
+
+            await finished(output);
+
+            const attachment = new AttachmentBuilder(filePath, {
+                name: 'tomato-attack.gif'
+            });
+
+            await message.reply({
+                content: `🍅 **${target.username} IS GETTING TOMATO'D!** 🍅`,
+                files: [attachment]
+            });
+
+        } catch (error) {
+            console.error('Tomato error:', error);
+            message.reply('❌ Something went wrong making the tomato GIF!');
+        } finally {
+            if (filePath && fs.existsSync(filePath)) {
+                fs.unlinkSync(filePath);
+            }
+        }
+    });
+
+    await client.login(token);
 }
 
-client.once("ready", async () => {
-    console.log(`Logged in as ${client.user.tag}`);
-    await registerCommand();
-    console.log("Tomato command registered!");
-});
-
-client.on("interactionCreate", async interaction => {
-    if (!interaction.isChatInputCommand()) return;
-    if (interaction.commandName !== "tomato") return;
-
-    await interaction.deferReply();
-
-    try {
-        const user = interaction.options.getUser("user");
-
-        const avatarURL = user.displayAvatarURL({
-            extension: "png",
-            size: 512
-        });
-
-        const gif = await createTomatoGif(avatarURL);
-
-        const attachment = new AttachmentBuilder(gif, {
-            name: "tomatoed.gif"
-        });
-
-        await interaction.editReply({
-            content: `🍅 **${user.username}** has been tomatoed!`,
-            files: [attachment]
-        });
-
-    } catch (error) {
-        console.error(error);
-        await interaction.editReply(
-            "Something went wrong while throwing tomatoes!"
-        );
-    }
-});
-
-client.login(TOKEN);
+startBot().catch(console.error);
