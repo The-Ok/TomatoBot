@@ -4,11 +4,11 @@
  */
 
 export const commandAliases = {
-    'tomato': 'tomato',
+    'tomato': 'tomato'
 };
 
 export const subcommandAliases = {
-    'tom': 'tomato',
+    'tom': 'tomato'
 };
 
 /**
